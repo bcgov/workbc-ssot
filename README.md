@@ -8,7 +8,8 @@ This is the WorkBC Single Source of Truth (SSoT) API service.
 ## Architecture
 - [PostgREST](https://postgrest.org/en/stable/) provides an automatically-generated CRUD API on top of a PostgreSQL database
 - An [OpenAPI / Swagger 2.0](https://swagger.io/resources/open-api/) specification and Web interface are also provided
-- Access to the API is read-only: any HTTP verb other than `GET` will fail with a permission error
+- The public API role is read-only. The `ssot_lmmu` role has explicit upload
+  privileges, including the transactional upload RPCs below.
 
 ## Development
 - Start the containers: `docker-compose build && docker-compose up`
@@ -31,13 +32,116 @@ docker-compose exec -T postgres psql --username workbc ssot < ssot-reset.sql \
 ## Data ingestion
 Please refer to [migration/README.md](migration#readme).
 
+## Atomic client uploads
+
+[`postgres-init/init.sql`](./postgres-init/init.sql) installs two PostgREST RPCs.
+Both use **SECURITY INVOKER**, retain the caller's table permissions, and grant
+execution only to `ssot_lmmu`, not PUBLIC or `ssot_readonly`.
+
+```http
+POST /rpc/apply_ssot_upload
+Content-Type: application/json
+
+{
+  "upload": {
+    "datasets": [{
+      "endpoint": "skills",
+      "rows": [{
+        "noc": "00018",
+        "skills_competencies": "Active Learning",
+        "importance": 4,
+        "importance_description": "Important",
+        "proficiency": 3,
+        "proficiency_description": "High proficiency"
+      }],
+      "source": {
+        "endpoint": "skills",
+        "period": "2026-01-01T08:00:00Z",
+        "date": "2026-12-21T08:00:00Z",
+        "filename": "Skills.xlsx",
+        "sheet": "Sheet 1",
+        "range": "A2:G2",
+        "label": "Skills"
+      }
+    }]
+  }
+}
+```
+
+The function validates all input, locks affected tables in sorted order and
+updates every dataset and source record in one request transaction. Readers
+continue to see committed data. Other writers wait; lock waits are limited to
+10 seconds. Only the fixed upload endpoint allowlist is accepted. Snapshot tables
+are replaced, while monthly updates upsert one complete `(year, month)` record
+without changing other months. Rows are converted to their PostgreSQL table
+types, missing/unknown columns and empty datasets are rejected, and any error rolls back
+the entire upload. The response is `{"applied":true}`.
+
+A client should always follow with `POST /rpc/assess_ssot_upload`, using the **same body**.
+This STABLE function performs no writes and compares typed row multisets
+(including duplicate counts) and source metadata in one read snapshot:
+
+```json
+{
+  "matches": true,
+  "datasets": [
+    {"endpoint": "skills", "rows_match": true, "source_matches": true}
+  ]
+}
+```
+
+No upload-ID table or automatic write retries are used. A matching assessment
+reports current state, not which request committed. After an uncertain write,
+another upload may intervene or the first transaction may still be running.
+A client should report unconfirmed outcomes and require administrator investigation
+before resubmission. Client log updates and repository queueing are not part of
+this database transaction.
+
+For an existing database, install **only** the RPC section (not the role creation,
+database reset, or existing event trigger):
+
+```bash
+sed -n '/^-- Upload RPCs/,/^-- This event trigger/{ /^-- This event trigger/!p; }' \
+  postgres-init/init.sql |
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction \
+    --username workbc --dbname ssot
+docker compose exec -T postgres psql --username workbc --dbname ssot \
+  -c "NOTIFY pgrst, 'reload schema';"
+```
+
+Install before deploying a client that uses these RPCs. Restoring an older snapshot that
+recreates the public schema removes the functions; reinstall afterwards. Future
+database dumps include them. Configure a suitable PostgreSQL statement timeout
+and HTTP request-size/time limits for large uploads.
+
+### RPC failure tests
+
+Run on an **empty disposable database**, never the live SSoT. The cluster must
+already contain the SSoT roles:
+
+```bash
+docker compose exec -T postgres createdb --username workbc ssot_upload_test
+sed -n '/^-- Upload RPCs/,/^-- This event trigger/{ /^-- This event trigger/!p; }' \
+  postgres-init/init.sql |
+  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 \
+    --username workbc --dbname ssot_upload_test
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 \
+  --username workbc --dbname ssot_upload_test < postgres-init/tests/upload.sql
+docker compose exec -T postgres dropdb --username workbc ssot_upload_test
+```
+
+Tests check real database state after denied reads/inserts/source updates,
+late source failure, cancellation, invalid input, repeated writes, duplicate-count
+and provenance mismatches, monthly isolation and a 17,640-row upload. Fixtures and
+their grants roll back at the end.
+
 ## Updating SSoT for WorkBC
 - Update the dataset as described in the "Data ingestion" section.
 - Export the full dataset:
 ```
 docker-compose exec -T postgres pg_dump --clean --username workbc ssot | gzip > ssot-full.sql.gz
 ```
-- Open the Restore page on the desired WorkBC Drupal stage `/admin/config/development/backup_migrate/restore` then select **Restore To > SSoT Database** and upload the file `ssot-full.sql.gz`.
+- Open the Restore page on the desired WorkBC client deployment `/admin/config/development/backup_migrate/restore` then select **Restore To > SSoT Database** and upload the file `ssot-full.sql.gz`.
 - Repeat the procedure above with the file `ssot-refresh.sql` which is included in this repo.
 
 ## Triggering a data sheet rebuild

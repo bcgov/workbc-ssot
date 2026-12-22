@@ -172,7 +172,7 @@ header and column order:
 - `sheet` is the exact worksheet title.
 - `range` uses inclusive spreadsheet coordinates. Both `A2-B3` and `A2:B3`
   are accepted. Use `;` for disjoint rectangles, e.g. `A2-B3;A6-B8`.
-  Drupal resolves any open-ended upload range to a closed range before sending
+  A client resolves any open-ended upload range to a closed range before sending
   source metadata; open-ended spreadsheet ranges are not accepted here.
 - Empty `datapoint` means dataset-level provenance. Nonempty values describe
   individual datapoints and do not create ingestion jobs.
@@ -424,7 +424,7 @@ Empty identifier fields remain empty and load as SQL NULL.
 
 ## Automated updates and publication
 
-Drupal uploads only the workbook, then dispatches `ssot_update` with its Git blob
+A client uploads only the workbook, then dispatches `ssot_update` with its Git blob
 SHA, period/date, notes, and `metadata: {label, author, datasets}`. Recipes remain
 repository-owned; the client neither sends nor changes `conversion.json`.
 

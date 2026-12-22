@@ -18,3 +18,5 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.regional_labour_market_outlook
 GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.regional_top_occupations TO ssot_lmmu;
 GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.skills TO ssot_lmmu;
 GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.wages TO ssot_lmmu;
+GRANT EXECUTE ON FUNCTION public.assess_ssot_upload(jsonb) TO ssot_lmmu;
+GRANT EXECUTE ON FUNCTION public.apply_ssot_upload(jsonb) TO ssot_lmmu;
