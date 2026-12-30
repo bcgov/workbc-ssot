@@ -106,9 +106,18 @@ try {
     throw new InvalidArgumentException('Usage: php src/register_sources.php sources.csv data-directory < event.json');
   }
   $event = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
-  $payload = $event['client_payload'] ?? null;
+  if (isset($event['inputs'])) {
+    $payload = $event['inputs'];
+    if (!is_array($payload) || !is_string($payload['metadata'] ?? null)) {
+      throw new InvalidArgumentException('Expected workflow inputs with JSON metadata.');
+    }
+    $payload['metadata'] = json_decode($payload['metadata'], true, 512, JSON_THROW_ON_ERROR);
+  }
+  else {
+    $payload = $event['client_payload'] ?? null;
+  }
   if (!is_array($payload) || !is_array($payload['metadata'] ?? null)) {
-    throw new InvalidArgumentException('Expected client_payload.metadata in the dispatch event.');
+    throw new InvalidArgumentException('Expected source metadata in the dispatch event.');
   }
   $filename = $payload['filename'] ?? null;
   if (!is_string($filename) || basename($filename) !== $filename || strpos($filename, '\\') !== false) {

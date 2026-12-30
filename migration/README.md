@@ -424,9 +424,18 @@ Empty identifier fields remain empty and load as SQL NULL.
 
 ## Automated updates and publication
 
-A client uploads only the workbook, then dispatches `ssot_update` with its Git blob
-SHA, period/date, notes, and `metadata: {label, author, datasets}`. Recipes remain
+A client uploads only the workbook, then invokes the workflow dispatch API with
+the target branch as `ref` and string inputs `filename`, `workbook_sha`, `year`,
+`month`, `date`, `notes`, and `metadata`. The `metadata` input is a JSON string
+containing `{label, author, datasets}`. The API can return the workflow run ID
+when requested. The `ssot_update` repository dispatch event remains supported.
+Neither dispatch payload contains the GitHub API token. Recipes remain
 repository-owned; the client neither sends nor changes `conversion.json`.
+The workflow must exist on the repository's default branch for workflow
+dispatch. A fine-grained client token requires repository Contents write for
+the workbook and Actions write for dispatch; Actions read permits polling the
+run and its artifact. The workflow uses its own `GITHUB_TOKEN` with Contents
+write to push, rather than receiving the client's token.
 
 The workflow restores the current database snapshot and runs:
 
@@ -454,6 +463,14 @@ The workflow commits metadata, generated CSVs, and snapshots together only
 after ingestion/export succeed. A non-forced push rejects concurrent branch
 updates. Failed or stale runs require an explicit retry; dispatch acceptance is
 not evidence that ingestion succeeded.
+
+After a successful push, or when there are no changes, the workflow uploads
+`ssot-publication-result-<run_attempt>` containing `ssot-publication-result.json`.
+Its JSON is `{"outcome":"pushed","commit_sha":"<sha>"}` after a push, or
+`{"outcome":"no_changes","commit_sha":null}` when no commit was needed.
+Consumers must check that the workflow completed successfully and persist the
+result before the artifact expires. A failed workflow may have pushed a commit
+without producing the artifact, and requires investigation.
 
 Deploy backend recipes, helpers, loaders, and workflow changes before enabling
 uploads for a new dataset. A workbook can exist before its metadata is published;

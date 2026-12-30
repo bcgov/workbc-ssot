@@ -3,6 +3,36 @@ name: SSoT Update
 on:
   repository_dispatch:
     types: [ssot_update]
+  workflow_dispatch:
+    inputs:
+      filename:
+        description: Uploaded workbook filename
+        required: true
+        type: string
+      workbook_sha:
+        description: Uploaded workbook Git blob SHA
+        required: true
+        type: string
+      year:
+        description: Dataset year
+        required: true
+        type: string
+      month:
+        description: Dataset month
+        required: true
+        type: string
+      date:
+        description: Workbook timestamp
+        required: true
+        type: string
+      notes:
+        description: Commit message
+        required: false
+        type: string
+      metadata:
+        description: JSON source metadata and dataset declarations
+        required: true
+        type: string
 
 jobs:
   update:
@@ -11,9 +41,17 @@ jobs:
       contents: write
 
     steps:
+    - name: Validate target
+      if: ${{ github.event_name == 'workflow_dispatch' }}
+      run: |
+        if [ "$GITHUB_REF_TYPE" != "branch" ]; then
+          echo "A branch is required for SSoT publication." >&2
+          exit 1
+        fi
+
     - uses: actions/checkout@v3
       with:
-        ref: ${{ github.event.client_payload.branch }}
+        ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || github.event.client_payload.branch }}
 
     - name: Install docker-compose
       run: |
@@ -35,7 +73,7 @@ jobs:
 
     - name: Convert and load the uploaded workbook
       env:
-        SOURCE_FILENAME: ${{ github.event.client_payload.filename }}
+        SOURCE_FILENAME: ${{ github.event_name == 'workflow_dispatch' && inputs.filename || github.event.client_payload.filename }}
       run: |
         docker-compose exec -T migrator php src/ssot_ingest.php --file "$SOURCE_FILENAME"
 
@@ -47,8 +85,8 @@ jobs:
 
     - name: Commit and push the changes
       env:
-        TARGET_BRANCH: ${{ github.event.client_payload.branch }}
-        COMMIT_NOTES: ${{ github.event.client_payload.notes }}
+        TARGET_BRANCH: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || github.event.client_payload.branch }}
+        COMMIT_NOTES: ${{ github.event_name == 'workflow_dispatch' && inputs.notes || github.event.client_payload.notes }}
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -56,4 +94,14 @@ jobs:
         if ! git diff --cached --quiet; then
           git commit -m "[AUTO] $COMMIT_NOTES"
           git push origin "HEAD:refs/heads/$TARGET_BRANCH"
+          printf '{"outcome":"pushed","commit_sha":"%s"}\n' "$(git rev-parse HEAD)" > "$RUNNER_TEMP/ssot-publication-result.json"
+        else
+          printf '{"outcome":"no_changes","commit_sha":null}\n' > "$RUNNER_TEMP/ssot-publication-result.json"
         fi
+
+    - name: Publish workflow result
+      uses: actions/upload-artifact@v4
+      with:
+        name: ssot-publication-result-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/ssot-publication-result.json
+        if-no-files-found: error

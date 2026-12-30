@@ -145,9 +145,7 @@ docker-compose exec -T postgres pg_dump --clean --username workbc ssot | gzip > 
 - Repeat the procedure above with the file `ssot-refresh.sql` which is included in this repo.
 
 ## Triggering a data sheet rebuild
-Using [GitHub Repository Dispatch API call](https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#create-a-repository-dispatch-event), a rebuild can be triggered for an uploaded XLSX workbook.
-Commit the workbook before dispatching; send its Git blob SHA and dataset metadata
-in the event. The workflow updates `migration/load/sources.csv` before ingestion.
+Using the [GitHub workflow dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event), a rebuild can be triggered for an uploaded XLSX workbook. Commit the workbook before dispatching; send its Git blob SHA and dataset metadata as workflow inputs. The workflow updates `migration/load/sources.csv` before ingestion. The existing repository dispatch trigger remains supported.
 
 The following steps are carried out by the rebuild:
 - Checkout the target branch of this repo
@@ -157,6 +155,7 @@ The following steps are carried out by the rebuild:
 - Preserve unrelated datasets and other monthly periods
 - Export a snapshot of the running database after update into `ssot-full.sql` and `ssot-full.sql.gz`
 - Commit metadata, generated CSVs and snapshots together; push without force
+- Publish a per-run artifact identifying the pushed commit, or indicating that there were no changes
 
 The dataset inventory and public provenance remain in
 [`migration/load/sources.csv`](./migration/load/sources.csv). Conversion recipes
