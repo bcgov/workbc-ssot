@@ -1,5 +1,7 @@
 name: SSoT Update
 
+run-name: ${{ inputs.upload_id && format('{0}{1} {2}', inputs.upload_id, ':', inputs.filename) || 'SSoT Update' }}
+
 on:
   repository_dispatch:
     types: [ssot_update]
@@ -12,6 +14,10 @@ on:
       workbook_sha:
         description: Uploaded workbook Git blob SHA
         required: true
+        type: string
+      upload_id:
+        description: Drupal upload log tag
+        required: false
         type: string
       year:
         description: Dataset year
@@ -87,12 +93,13 @@ jobs:
       env:
         TARGET_BRANCH: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || github.event.client_payload.branch }}
         COMMIT_NOTES: ${{ github.event_name == 'workflow_dispatch' && inputs.notes || github.event.client_payload.notes }}
+        UPLOAD_ID: ${{ inputs.upload_id }}
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git add -- migration/load ssot-full.sql ssot-full.sql.gz
         if ! git diff --cached --quiet; then
-          git commit -m "[AUTO] $COMMIT_NOTES"
+          git commit -m "[AUTO] ${UPLOAD_ID:+$UPLOAD_ID${COMMIT_NOTES:+: }}$COMMIT_NOTES"
           git push origin "HEAD:refs/heads/$TARGET_BRANCH"
           printf '{"outcome":"pushed","commit_sha":"%s"}\n' "$(git rev-parse HEAD)" > "$RUNNER_TEMP/ssot-publication-result.json"
         else
