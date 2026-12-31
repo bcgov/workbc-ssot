@@ -97,6 +97,11 @@ jobs:
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        # pg_dump writes a random \restrict key, which alone is not a change.
+        without_keys() { grep -vE '^\\(un)?restrict '; }
+        if cmp -s <(git show HEAD:ssot-full.sql | without_keys) <(without_keys < ssot-full.sql); then
+          git checkout HEAD -- ssot-full.sql ssot-full.sql.gz
+        fi
         git add -- migration/load ssot-full.sql ssot-full.sql.gz
         if ! git diff --cached --quiet; then
           git commit -m "[AUTO] ${UPLOAD_ID:+$UPLOAD_ID${COMMIT_NOTES:+: }}$COMMIT_NOTES"

@@ -460,7 +460,8 @@ docker-compose exec -T postgres psql --username workbc ssot < ssot-grants.sql \
 ```
 
 The workflow commits metadata, generated CSVs, and snapshots together only
-after ingestion/export succeed. A non-forced push rejects concurrent branch
+after ingestion/export succeed. Snapshots that differ only in the random
+`\restrict` key written by `pg_dump` are not committed. A non-forced push rejects concurrent branch
 updates. Failed or stale runs require an explicit retry; dispatch acceptance is
 not evidence that ingestion succeeded.
 
